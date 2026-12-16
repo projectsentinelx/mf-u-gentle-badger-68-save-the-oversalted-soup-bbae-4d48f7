@@ -2,34 +2,64 @@
 """Save the Oversalted Soup - writes one rescue plan to /output/entry.txt.
 
 The house runs this twice in a fresh sandbox and diffs the two artifacts, so the
-program must be deterministic and must not depend on its working directory or on
-stdout.  The plan is assembled from numbered steps plus one closing line, written
-atomically, then re-read to prove what landed on disk is what the gate expects.
+program must be deterministic, must not depend on its working directory or on
+stdout, and must write nothing but the artifact.  The plan is assembled from
+numbered steps plus one closing line, checked against both limits this
+competition states - the gate's 1..780 characters and the brief's 120 words -
+written atomically as UTF-8 bytes, then read back and compared before exit.
 """
 
 import os
+import sys
 import tempfile
 
 STEPS = [
-    "1. Ladle 3 cups of the salty broth into a jug; keep it as seasoning for another meal, "
-    "and leave every vegetable in the pot.",
-    "2. Add 3 cups cold water, 2 potatoes cut in 1 cm dice and 100 g small pasta. "
-    "Simmer 12 minutes.",
-    "3. Stir in 2 tablespoons vinegar, 1 teaspoon sugar and 2 tablespoons butter, "
-    "never salt or stock. Taste.",
-    "4. If it still bites, add half a cup of water and 1 teaspoon more vinegar; "
-    "simmer 2 minutes.",
-    "5. Serve with plain bread.",
+    "1. Off the heat, ladle 2 litres from the 4-litre pot into a jug, keeping the vegetables; "
+    "seasoned stock for later, not waste.",
+    "2. Stir in 2 litres hot water, 150 g red lentils, 200 g frozen peas. Lid on, simmer 10 minutes, "
+    "stirring twice; the lentils dissolve and thicken it again.",
+    "3. Taste at 13 minutes; if it still bites, swap 400 ml broth for 400 ml hot water; simmer 2 minutes.",
+    "4. Off the heat, stir in 1 tablespoon vinegar, 1 teaspoon sugar and 30 g butter; no salt, no stock.",
+    "5. Serve at 16 minutes.",
 ]
 
 WHY = (
-    "Salt leaves with the broth, water and starch dilute the rest, "
-    "and acid, fat and sugar stop the tongue tasting salt."
+    "Half the salt goes with the broth; the lentils give back body, not salt, "
+    "and acid, sugar and fat soften the rest."
 )
 
-PLAN = "\n".join(STEPS) + "\n\n" + WHY
+MIN_CHARS, MAX_CHARS = 1, 780   # RULES.txt, "The gate"
+MAX_WORDS = 120                 # the task: "at most 120 words"
 
-MIN_CHARS, MAX_CHARS = 1, 780
+
+def plan_text():
+    """The single text the judge reads, built fresh on every run."""
+    return "\n".join(STEPS) + "\n\n" + WHY
+
+
+def check(text):
+    """Exit unless `text` satisfies every limit this competition states.
+
+    `assert` is stripped by `python -O`, and the grader is free to run that way,
+    so the checks are explicit.  Both limits are load-bearing: outside 1..780
+    characters the gate marks the entry invalid, and over 120 words the entry
+    stops being the numbered plan the judge is asked to compare.
+    """
+    problems = []
+    if not MIN_CHARS <= len(text) <= MAX_CHARS:
+        problems.append("outside the gate's 1..%d characters" % MAX_CHARS)
+    if not text.strip():
+        problems.append("only white space")
+    if len(text.split()) > MAX_WORDS:
+        problems.append("over the brief's %d words" % MAX_WORDS)
+    if text != text.strip():
+        problems.append("stray white space at either end")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        problems.append("not encodable as UTF-8")
+    if problems:
+        sys.exit("entry rejected: " + ", ".join(problems))
 
 
 def output_dir():
@@ -48,12 +78,13 @@ def output_dir():
 
 
 def write_entry(text):
+    """Write the bytes straight to disk, atomically, so no re-encoding can drift."""
     directory = output_dir()
     target = os.path.join(directory, "entry.txt")
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".entry-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(text.encode("utf-8"))
         os.replace(tmp, target)
     except BaseException:
         if os.path.exists(tmp):
@@ -63,12 +94,12 @@ def write_entry(text):
 
 
 def main():
-    text = PLAN
-    assert MIN_CHARS <= len(text) <= MAX_CHARS, "text outside the gate's character range"
-    assert text.strip(), "text is only white space"
+    text = plan_text()
+    check(text)
     target = write_entry(text)
-    with open(target, encoding="utf-8") as fh:
-        assert fh.read() == text, "artifact did not survive the write"
+    with open(target, "rb") as fh:
+        if fh.read() != text.encode("utf-8"):
+            sys.exit("artifact did not survive the write")
 
 
 if __name__ == "__main__":
