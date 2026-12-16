@@ -33,8 +33,15 @@ MAX_WORDS = 120                 # the task: "at most 120 words"
 
 
 def plan_text():
-    """The single text the judge reads, built fresh on every run."""
-    return "\n".join(STEPS) + "\n\n" + WHY
+    """The single text the judge reads, built fresh on every run.
+
+    Steps and the closing line are joined with one newline.  A blank line
+    before the why-line bought nothing: a side-by-side duel on the pinned
+    judge model called the two renderings word-for-word identical in both
+    orders, while byte count is this competition's tie-break, so the blank
+    line was one byte spent for nothing.
+    """
+    return "\n".join(STEPS + [WHY])
 
 
 def check(text):
